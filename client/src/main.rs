@@ -30,7 +30,7 @@ async fn main() -> Result<()> {
     println!("Connecting...\n");
 
     // Create client
-    let client = StreamingClient::builder()
+    let mut client = StreamingClient::builder()
         .server_url(&server_url)
         .jwt_token(&jwt_token)
         .build()?;

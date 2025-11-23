@@ -13,8 +13,8 @@ use uuid::Uuid;
 
 use crate::protocol::{ControlMessage, ServerMessage};
 use crate::types::{
-    ClientError, ConnectionError, AuthError,
-    ClientEvent, ClientState, ConnectionState,
+    ClientError, ConnectionError,
+    ClientEvent, ConnectionState,
 };
 
 /// WebSocket connection manager
@@ -46,6 +46,9 @@ pub struct ConnectionManager {
     /// Channel for sending outgoing messages
     send_tx: mpsc::Sender<ControlMessage>,
 
+    /// Channel for receiving outgoing messages (internal)
+    send_rx: Arc<RwLock<Option<mpsc::Receiver<ControlMessage>>>>,
+
     /// Channel for receiving server messages (broadcast to handlers)
     message_tx: broadcast::Sender<ServerMessage>,
 
@@ -58,7 +61,7 @@ impl ConnectionManager {
     pub fn new(
         server_url: String,
         jwt_token: String,
-    ) -> (Self, mpsc::Receiver<ControlMessage>, broadcast::Receiver<ServerMessage>, broadcast::Receiver<ClientEvent>) {
+    ) -> (Self, broadcast::Receiver<ServerMessage>, broadcast::Receiver<ClientEvent>) {
         let (send_tx, send_rx) = mpsc::channel(32);
         let (message_tx, message_rx) = broadcast::channel(128);
         let (event_tx, event_rx) = broadcast::channel(128);
@@ -69,11 +72,12 @@ impl ConnectionManager {
             state: Arc::new(RwLock::new(ConnectionState::Disconnected)),
             client_id: Arc::new(RwLock::new(None)),
             send_tx,
+            send_rx: Arc::new(RwLock::new(Some(send_rx))),
             message_tx,
             event_tx,
         };
 
-        (manager, send_rx, message_rx, event_rx)
+        (manager, message_rx, event_rx)
     }
 
     /// Get the current connection state
@@ -111,7 +115,7 @@ impl ConnectionManager {
         let url = Url::parse(&self.server_url)
             .map_err(|e| ConnectionError::InvalidUrl(e.to_string()))?;
 
-        let (ws_stream, _) = connect_async(url).await?;
+        let (ws_stream, _) = connect_async(url.as_str()).await?;
 
         *self.state.write().await = ConnectionState::Connected;
         tracing::info!("WebSocket connected");
@@ -131,10 +135,11 @@ impl ConnectionManager {
         tracing::info!("Authentication message sent");
 
         // Spawn message sender task
-        let send_rx = self.send_tx.subscribe();
+        let control_rx = self.send_rx.write().await.take()
+            .ok_or(ClientError::InvalidState("Receiver already taken".to_string()))?;
         let manager_clone = Arc::clone(&self);
         tokio::spawn(async move {
-            manager_clone.message_sender_task(send_rx, ws_tx).await;
+            manager_clone.message_sender_task(control_rx, ws_tx).await;
         });
 
         // Spawn message receiver task
@@ -149,7 +154,7 @@ impl ConnectionManager {
     /// Message sender task (send control messages to server)
     async fn message_sender_task(
         self: Arc<Self>,
-        mut send_rx: broadcast::Receiver<ControlMessage>,
+        mut send_rx: mpsc::Receiver<ControlMessage>,
         mut ws_tx: futures::stream::SplitSink<
             WebSocketStream<MaybeTlsStream<TcpStream>>,
             Message
@@ -157,7 +162,7 @@ impl ConnectionManager {
     ) {
         loop {
             match send_rx.recv().await {
-                Ok(msg) => {
+                Some(msg) => {
                     tracing::debug!("Sending message: {:?}", msg);
 
                     match rmp_serde::to_vec(&msg) {
@@ -172,10 +177,7 @@ impl ConnectionManager {
                         }
                     }
                 }
-                Err(broadcast::error::RecvError::Lagged(n)) => {
-                    tracing::warn!("Message sender lagged by {} messages", n);
-                }
-                Err(broadcast::error::RecvError::Closed) => {
+                None => {
                     tracing::info!("Message sender channel closed");
                     break;
                 }

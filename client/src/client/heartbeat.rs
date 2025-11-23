@@ -93,14 +93,17 @@ impl HeartbeatSender {
     }
 
     /// Send a heartbeat message
-    async fn send_heartbeat(&self) -> Result<(), Box<dyn std::error::Error>> {
+    async fn send_heartbeat(&self) -> Result<(), String> {
         let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)?
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
             .as_millis() as u64;
 
         tracing::trace!("Sending heartbeat: timestamp={}", timestamp);
 
-        self.send_tx.send(ControlMessage::Heartbeat { timestamp }).await?;
+        self.send_tx.send(ControlMessage::Heartbeat { timestamp })
+            .await
+            .map_err(|e| e.to_string())?;
 
         Ok(())
     }

@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, broadcast, RwLock};
 use uuid::Uuid;
 
-use crate::protocol::{ControlMessage, ServerMessage};
+use crate::protocol::ControlMessage;
 use crate::types::{ClientError, ClientEvent};
 use crate::types::config::ReconnectionConfig;
 

@@ -4,7 +4,7 @@
 //! Uses builder pattern for configuration.
 
 use std::sync::Arc;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 
 use crate::client::{
@@ -12,7 +12,7 @@ use crate::client::{
     HeartbeatSender, ReconnectionManager,
 };
 use crate::types::{
-    ClientConfig, ClientError, ClientEvent, ClientState, PriorityTier,
+    ClientConfig, ClientError, ClientEvent, PriorityTier,
 };
 
 /// Main streaming client
@@ -73,7 +73,7 @@ impl StreamingClient {
     /// Create a new streaming client with configuration
     fn new(config: ClientConfig) -> Result<Self, ClientError> {
         // Create connection manager
-        let (connection_manager, send_rx, message_rx, event_rx) = ConnectionManager::new(
+        let (connection_manager, message_rx, event_rx) = ConnectionManager::new(
             config.server_url.clone(),
             config.jwt_token.clone(),
         );
@@ -83,7 +83,7 @@ impl StreamingClient {
         let send_tx = connection_manager.sender();
 
         // Create event bus (shared with all components)
-        let (event_tx, event_rx_clone) = broadcast::channel(128);
+        let (event_tx, _event_rx_clone) = broadcast::channel(128);
 
         // Create queue handler
         let queue_handler = Arc::new(QueueHandler::new(

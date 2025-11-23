@@ -61,7 +61,7 @@ impl JitterBuffer {
             }
         }
 
-        packets.insert(packet.header.sequence_number, packet);
+        packets.insert(packet.header.sequence_number.into(), packet);
     }
 
     /// Get the next packet to play (if available)
@@ -254,7 +254,7 @@ impl WebRTCHandler {
         let audio_jitter = Arc::clone(&self.audio_jitter_buffer);
         let event_tx = self.event_tx.clone();
 
-        peer_connection.on_track(Box::new(move |track, _receiver| {
+        peer_connection.on_track(Box::new(move |track, _receiver, _transceiver| {
             let video_jitter = Arc::clone(&video_jitter);
             let audio_jitter = Arc::clone(&audio_jitter);
             let event_tx = event_tx.clone();
